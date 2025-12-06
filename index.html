@@ -1,0 +1,1022 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Sistema OS Pro - Kanban</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/Sortable/1.14.0/Sortable.min.js"></script> 
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;600;700&display=swap');
+        body { font-family: 'Inter', sans-serif; }
+        .sidebar-item:hover { background-color: #2d3748; cursor: pointer; }
+        .sidebar-item.active { background-color: #4a5568; border-right: 4px solid #63b3ed; }
+        .hidden-section { display: none; }
+        .tab-btn.active { border-bottom: 2px solid #3b82f6; color: #2563eb; font-weight: bold; }
+        
+        .kanban-col { min-height: 500px; }
+        .kanban-card { cursor: grab; transition: transform 0.2s; }
+        .kanban-card:active { cursor: grabbing; transform: scale(1.02); }
+        .kanban-card.ghost { opacity: 0.5; background: #e2e8f0; border: 2px dashed #cbd5e0; }
+
+        #toast { visibility: hidden; min-width: 250px; background-color: #333; color: #fff; text-align: center; border-radius: 2px; padding: 16px; position: fixed; z-index: 50; left: 50%; bottom: 30px; transform: translateX(-50%); }
+        #toast.show { visibility: visible; -webkit-animation: fadein 0.5s, fadeout 0.5s 2.5s; animation: fadein 0.5s, fadeout 0.5s 2.5s; }
+        @-webkit-keyframes fadein { from {bottom: 0; opacity: 0;} to {bottom: 30px; opacity: 1;} }
+        @keyframes fadein { from {bottom: 0; opacity: 0;} to {bottom: 30px; opacity: 1;} }
+        @-webkit-keyframes fadeout { from {bottom: 30px; opacity: 1;} to {bottom: 0; opacity: 0;} }
+        @keyframes fadeout { from {bottom: 30px; opacity: 1;} to {bottom: 0; opacity: 0;} }
+    </style>
+</head>
+<body class="bg-gray-100 h-screen flex overflow-hidden">
+
+    <aside class="w-64 bg-gray-900 text-white flex flex-col shadow-lg">
+        <div class="h-16 flex items-center justify-center border-b border-gray-700">
+            <h1 class="text-xl font-bold text-blue-400"><i class="fas fa-tools mr-2"></i>Sistema OS</h1>
+        </div>
+        
+        <nav class="flex-1 py-6">
+            <ul class="space-y-2">
+                <li onclick="navigateTo('dashboard')" id="nav-dashboard" class="sidebar-item active px-6 py-3 flex items-center">
+                    <i class="fas fa-chart-line w-6"></i>
+                    <span class="font-medium">Dashboard</span>
+                </li>
+                <li onclick="navigateTo('kanban')" id="nav-kanban" class="sidebar-item px-6 py-3 flex items-center">
+                    <i class="fas fa-columns w-6"></i> <!-- Ícone de Colunas -->
+                    <span class="font-medium">Quadro Kanban</span>
+                </li>
+                <li onclick="navigateTo('nova-os')" id="nav-nova-os" class="sidebar-item px-6 py-3 flex items-center">
+                    <i class="fas fa-plus-circle w-6"></i>
+                    <span class="font-medium">Nova OS</span>
+                </li>
+                <li onclick="navigateTo('cadastros')" id="nav-cadastros" class="sidebar-item px-6 py-3 flex items-center">
+                    <i class="fas fa-database w-6"></i>
+                    <span class="font-medium">Cadastros</span>
+                </li>
+                <li onclick="navigateTo('ordens')" id="nav-ordens" class="sidebar-item px-6 py-3 flex items-center">
+                    <i class="fas fa-clipboard-list w-6"></i>
+                    <span class="font-medium">Detalhes da OS</span>
+                </li>
+            </ul>
+        </nav>
+
+        <div class="p-4 border-t border-gray-700 text-center text-xs text-gray-500">
+            API Status: <span id="api-status" class="text-yellow-500">Conectando...</span>
+        </div>
+    </aside>
+
+    <main class="flex-1 overflow-y-auto p-8">
+        
+        <section id="page-dashboard">
+            <header class="mb-8 flex justify-between items-center">
+                <div>
+                    <h2 class="text-3xl font-bold text-gray-800">Visão Geral</h2>
+                    <p class="text-gray-500">Métricas em tempo real da API.</p>
+                </div>
+                <button onclick="loadDashboard()" class="text-blue-600 hover:text-blue-800"><i class="fas fa-sync"></i> Atualizar</button>
+            </header>
+
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-6 mb-8">
+                <div class="bg-white p-6 rounded-lg shadow-sm border-l-4 border-blue-500">
+                    <div class="flex justify-between items-center">
+                        <div>
+                            <p class="text-sm text-gray-500 font-semibold uppercase">OS Abertas</p>
+                            <h3 id="dash-abertas" class="text-3xl font-bold text-gray-800">...</h3>
+                        </div>
+                        <div class="p-3 bg-blue-100 rounded-full text-blue-600"><i class="fas fa-folder-open text-xl"></i></div>
+                    </div>
+                </div>
+                <div class="bg-white p-6 rounded-lg shadow-sm border-l-4 border-yellow-500">
+                    <div class="flex justify-between items-center">
+                        <div>
+                            <p class="text-sm text-gray-500 font-semibold uppercase">Em Andamento</p>
+                            <h3 id="dash-andamento" class="text-3xl font-bold text-gray-800">...</h3>
+                        </div>
+                        <div class="p-3 bg-yellow-100 rounded-full text-yellow-600"><i class="fas fa-clock text-xl"></i></div>
+                    </div>
+                </div>
+                <div class="bg-white p-6 rounded-lg shadow-sm border-l-4 border-green-500">
+                    <div class="flex justify-between items-center">
+                        <div>
+                            <p class="text-sm text-gray-500 font-semibold uppercase">Finalizadas</p>
+                            <h3 id="dash-finalizadas" class="text-3xl font-bold text-gray-800">...</h3>
+                        </div>
+                        <div class="p-3 bg-green-100 rounded-full text-green-600"><i class="fas fa-check-circle text-xl"></i></div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="bg-white rounded-lg shadow-sm overflow-hidden">
+                <div class="px-6 py-4 border-b border-gray-200">
+                    <h3 class="font-bold text-gray-700">Ordens de Serviço Recentes</h3>
+                </div>
+                <div class="overflow-x-auto">
+                    <table class="w-full text-left border-collapse">
+                        <thead>
+                            <tr class="bg-gray-50 text-gray-600 text-sm uppercase">
+                                <th class="px-6 py-3 font-semibold">OS #</th>
+                                <th class="px-6 py-3 font-semibold">Cliente</th>
+                                <th class="px-6 py-3 font-semibold">Data</th>
+                                <th class="px-6 py-3 font-semibold">Status</th>
+                                <th class="px-6 py-3 font-semibold">Ações</th>
+                            </tr>
+                        </thead>
+                        <tbody id="dash-table-body" class="text-gray-700"></tbody>
+                    </table>
+                </div>
+            </div>
+        </section>
+
+        <section id="page-kanban" class="hidden-section">
+            <header class="mb-8 flex justify-between items-center">
+                <div>
+                    <h2 class="text-3xl font-bold text-gray-800">Quadro Kanban</h2>
+                    <p class="text-gray-500">Arraste os cartões para mudar o status das OS.</p>
+                </div>
+                <button onclick="loadKanban()" class="text-blue-600 hover:text-blue-800"><i class="fas fa-sync"></i> Atualizar</button>
+            </header>
+
+            <div class="flex gap-6 overflow-x-auto pb-4">
+                
+                <div class="w-80 flex-shrink-0">
+                    <div class="bg-blue-100 p-3 rounded-t-lg font-bold text-blue-800 flex justify-between">
+                        <span>ABERTA</span>
+                        <span id="count-aberta" class="bg-white px-2 rounded-full text-xs py-1">0</span>
+                    </div>
+                    <div id="col-aberta" class="kanban-col bg-gray-200 p-2 rounded-b-lg space-y-3" data-status="aberta">
+                    </div>
+                </div>
+                <div class="w-80 flex-shrink-0">
+                    <div class="bg-yellow-100 p-3 rounded-t-lg font-bold text-yellow-800 flex justify-between">
+                        <span>EM ANDAMENTO</span>
+                        <span id="count-em_andamento" class="bg-white px-2 rounded-full text-xs py-1">0</span>
+                    </div>
+                    <div id="col-em_andamento" class="kanban-col bg-gray-200 p-2 rounded-b-lg space-y-3" data-status="em_andamento">
+                    </div>
+                </div>
+
+                
+                <div class="w-80 flex-shrink-0">
+                    <div class="bg-orange-100 p-3 rounded-t-lg font-bold text-orange-800 flex justify-between">
+                        <span>PAUSADA</span>
+                        <span id="count-pausada" class="bg-white px-2 rounded-full text-xs py-1">0</span>
+                    </div>
+                    <div id="col-pausada" class="kanban-col bg-gray-200 p-2 rounded-b-lg space-y-3" data-status="pausada">
+                        
+                    </div>
+                </div>
+
+                <div class="w-80 flex-shrink-0">
+                    <div class="bg-green-100 p-3 rounded-t-lg font-bold text-green-800 flex justify-between">
+                        <span>FINALIZADA</span>
+                        <span id="count-finalizada" class="bg-white px-2 rounded-full text-xs py-1">0</span>
+                    </div>
+                    <div id="col-finalizada" class="kanban-col bg-gray-200 p-2 rounded-b-lg space-y-3" data-status="finalizada">
+                    </div>
+                </div>
+
+            </div>
+        </section>
+
+        <section id="page-nova-os" class="hidden-section">
+            <header class="mb-8">
+                <h2 class="text-3xl font-bold text-gray-800">Abrir Nova Ordem de Serviço</h2>
+                <p class="text-gray-500">Inicie um novo atendimento selecionando o cliente.</p>
+            </header>
+
+            <div class="max-w-2xl mx-auto bg-white p-8 rounded-lg shadow-md border border-gray-200">
+                <div class="mb-6">
+                    <label class="block text-gray-700 text-lg font-bold mb-2">Selecione o Cliente</label>
+                    <select id="new-os-client-select" class="w-full border p-3 rounded bg-gray-50 text-lg">
+                        <option value="">Carregando clientes...</option>
+                    </select>
+                    <p class="text-sm text-gray-500 mt-2">Não encontrou? Vá em "Cadastros" para adicionar um novo cliente.</p>
+                </div>
+                
+                <div class="flex justify-end gap-4">
+                    <button onclick="navigateTo('dashboard')" class="text-gray-600 hover:text-gray-800 font-medium px-4 py-2">Cancelar</button>
+                    <button onclick="abrirNovaOS()" class="bg-blue-600 text-white px-8 py-3 rounded-lg font-bold hover:bg-blue-700 transition shadow-lg flex items-center">
+                        <i class="fas fa-check mr-2"></i> Criar Ordem de Serviço
+                    </button>
+                </div>
+            </div>
+        </section>
+
+        <section id="page-cadastros" class="hidden-section">
+            <header class="mb-8">
+                <h2 class="text-3xl font-bold text-gray-800">Cadastros Gerais</h2>
+                <p class="text-gray-500">Gerencie Clientes, Serviços e Funcionários.</p>
+            </header>
+
+            <div class="bg-white rounded-lg shadow-sm p-6">
+                <div class="flex border-b border-gray-200 mb-6 gap-4">
+                    <button onclick="switchTab('clientes')" id="tab-clientes" class="tab-btn active px-4 py-2 text-gray-600 hover:text-gray-800">Clientes</button>
+                    <button onclick="switchTab('servicos')" id="tab-servicos" class="tab-btn px-4 py-2 text-gray-600 hover:text-gray-800">Serviços</button>
+                    <button onclick="switchTab('funcionarios')" id="tab-funcionarios" class="tab-btn px-4 py-2 text-gray-600 hover:text-gray-800">Funcionários</button>
+                </div>
+
+                <div id="content-clientes" class="grid grid-cols-1 md:grid-cols-2 gap-8">
+                    <div>
+                        <h4 class="font-bold text-gray-700 mb-4">Lista de Clientes</h4>
+                        <div id="clientes-list" class="bg-gray-50 p-4 rounded border border-gray-200 h-96 overflow-y-auto"></div>
+                    </div>
+                    <div class="bg-gray-50 p-6 rounded border border-gray-200 h-fit">
+                        <div class="flex justify-between items-center mb-4">
+                            <h4 id="title-form-cliente" class="font-bold text-blue-600"><i class="fas fa-user-plus mr-2"></i>Novo Cliente</h4>
+                            <button onclick="resetForm('cliente')" class="text-xs text-gray-500 hover:text-blue-500">Limpar</button>
+                        </div>
+                        <form id="form-cliente">
+                            <input type="hidden" id="cli-id">
+                            <input type="text" id="cli-nome" class="w-full px-3 py-2 border rounded mb-3" placeholder="Nome Completo" required>
+                            <input type="text" id="cli-fone" class="w-full px-3 py-2 border rounded mb-3" placeholder="Telefone">
+                            <input type="email" id="cli-email" class="w-full px-3 py-2 border rounded mb-3" placeholder="E-mail" required>
+                            <button type="submit" id="btn-save-cliente" class="w-full bg-blue-600 text-white font-bold py-2 rounded hover:bg-blue-700">Salvar</button>
+                        </form>
+                    </div>
+                </div>
+
+                <div id="content-servicos" class="grid grid-cols-1 md:grid-cols-2 gap-8 hidden">
+                    <div>
+                        <h4 class="font-bold text-gray-700 mb-4">Lista de Serviços</h4>
+                        <div id="servicos-list" class="bg-gray-50 p-4 rounded border border-gray-200 h-96 overflow-y-auto"></div>
+                    </div>
+                    <div class="bg-gray-50 p-6 rounded border border-gray-200 h-fit">
+                        <div class="flex justify-between items-center mb-4">
+                            <h4 id="title-form-servico" class="font-bold text-indigo-600"><i class="fas fa-tools mr-2"></i>Novo Serviço</h4>
+                            <button onclick="resetForm('servico')" class="text-xs text-gray-500 hover:text-indigo-500">Limpar</button>
+                        </div>
+                        <form id="form-servico">
+                            <input type="hidden" id="serv-id">
+                            <input type="text" id="serv-desc" class="w-full px-3 py-2 border rounded mb-3" placeholder="Descrição (ex: Formatação)" required>
+                            <input type="number" step="0.01" id="serv-valor" class="w-full px-3 py-2 border rounded mb-3" placeholder="Valor Base (R$)" required>
+                            <button type="submit" id="btn-save-servico" class="w-full bg-indigo-600 text-white font-bold py-2 rounded hover:bg-indigo-700">Salvar</button>
+                        </form>
+                    </div>
+                </div>
+
+                <div id="content-funcionarios" class="grid grid-cols-1 md:grid-cols-2 gap-8 hidden">
+                    <div>
+                        <h4 class="font-bold text-gray-700 mb-4">Lista de Funcionários</h4>
+                        <div id="funcionarios-list" class="bg-gray-50 p-4 rounded border border-gray-200 h-96 overflow-y-auto"></div>
+                    </div>
+                    <div class="bg-gray-50 p-6 rounded border border-gray-200 h-fit">
+                        <div class="flex justify-between items-center mb-4">
+                            <h4 id="title-form-funcionario" class="font-bold text-green-600"><i class="fas fa-id-badge mr-2"></i>Novo Funcionário</h4>
+                            <button onclick="resetForm('funcionario')" class="text-xs text-gray-500 hover:text-green-500">Limpar</button>
+                        </div>
+                        <form id="form-funcionario">
+                            <input type="hidden" id="func-id">
+                            <input type="text" id="func-nome" class="w-full px-3 py-2 border rounded mb-3" placeholder="Nome Completo" required>
+                            <input type="text" id="func-cargo" class="w-full px-3 py-2 border rounded mb-3" placeholder="Cargo (ex: Técnico)" required>
+                            <button type="submit" id="btn-save-funcionario" class="w-full bg-green-600 text-white font-bold py-2 rounded hover:bg-green-700">Salvar</button>
+                        </form>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <section id="page-ordens" class="hidden-section">
+            <header class="mb-8 flex flex-col md:flex-row justify-between items-center gap-4">
+                <div>
+                    <h2 class="text-3xl font-bold text-gray-800">Detalhes da OS</h2>
+                    <p class="text-gray-500">Gerenciar itens e acompanhar histórico.</p>
+                </div>
+                <div class="flex gap-2">
+                    <input type="number" id="input-load-os" placeholder="ID da OS" class="border p-2 rounded shadow-sm w-24">
+                    <button onclick="carregarOSManual()" class="bg-blue-600 text-white px-4 py-2 rounded font-bold hover:bg-blue-700 transition shadow">Buscar</button>
+                </div>
+            </header>
+
+            <div id="os-content" class="hidden">
+                <div class="flex flex-col md:flex-row gap-6">
+                    <div class="w-full md:w-2/3 space-y-6">
+                        <div class="bg-white p-6 rounded-lg shadow-sm border border-gray-200">
+                            <div class="flex justify-between items-start mb-4">
+                                <div>
+                                    <h3 class="text-xl font-bold text-gray-800" id="os-detail-id">OS #...</h3>
+                                    <p class="text-gray-600 mt-2"><i class="fas fa-user mr-2 text-gray-400"></i>Cliente: <strong id="os-detail-cliente" class="text-gray-800 text-lg">...</strong></p>
+                                    <p class="text-gray-600"><i class="fas fa-user-cog mr-2 text-gray-400"></i>Técnico: <strong id="os-detail-tecnico" class="text-gray-800">Não atribuído</strong></p>
+                                    <p class="text-xs text-gray-400 mt-1">Aberta em: <span id="os-detail-data">...</span></p>
+                                </div>
+                                <span id="os-detail-status" class="px-3 py-1 rounded font-bold text-sm uppercase">...</span>
+                            </div>
+                            
+                            <div class="border-t border-gray-100 pt-4 mt-4">
+                                <div class="flex justify-between items-center mb-2">
+                                    <h4 class="font-bold text-gray-700">Itens / Serviços</h4>
+                                </div>
+                                
+                                <div class="flex gap-2 items-center bg-gray-50 p-2 rounded mb-4 border border-gray-200">
+                                    <select id="new-item-select" class="flex-1 border p-2 rounded text-sm" onchange="atualizarPrecoSugerido()">
+                                        <option value="">Selecione um serviço...</option>
+                                    </select>
+                                    <input type="number" id="new-item-valor" placeholder="R$" class="border p-2 rounded text-sm w-24">
+                                    <button onclick="adicionarItem()" class="bg-blue-600 text-white px-3 py-2 rounded text-sm font-bold hover:bg-blue-700">Adicionar</button>
+                                </div>
+
+                                <table class="w-full text-sm mb-4">
+                                    <thead class="bg-gray-100">
+                                        <tr>
+                                            <th class="p-2 text-left">Serviço</th>
+                                            <th class="p-2 text-right">Valor</th>
+                                            <th class="p-2 text-center">Ação</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody id="os-itens-list"></tbody>
+                                    <tfoot>
+                                        <tr class="font-bold text-gray-800 bg-gray-50 text-lg">
+                                            <td class="p-3 text-right">TOTAL:</td>
+                                            <td class="p-3 text-right" id="os-total">R$ 0,00</td>
+                                            <td></td>
+                                        </tr>
+                                    </tfoot>
+                                </table>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="w-full md:w-1/3 space-y-6">
+                        
+                        <div class="bg-white p-6 rounded-lg shadow-sm border border-gray-200">
+                            <h4 class="font-bold text-gray-700 mb-4">Ações</h4>
+                            <div class="space-y-3">
+                                <label class="text-xs text-gray-500 uppercase font-bold">Status</label>
+                                <select id="os-new-status" class="w-full border rounded p-2 text-sm bg-white">
+                                    <option value="em_andamento">Em Andamento</option>
+                                    <option value="pausada">Pausada</option>
+                                    <option value="cancelada">Cancelada</option>
+                                </select>
+                                <button onclick="atualizarStatus()" class="w-full bg-blue-600 text-white py-2 rounded font-bold text-sm hover:bg-blue-700 transition">Atualizar Status</button>
+                                <hr class="border-gray-200 my-2">
+                                <label class="text-xs text-gray-500 uppercase font-bold">Técnico</label>
+                                <select id="os-tecnico-select" class="w-full border rounded p-2 text-sm bg-white mb-2">
+                                    <option value="">Selecione...</option>
+                                </select>
+                                <button onclick="atribuirTecnico()" class="w-full bg-indigo-600 text-white py-2 rounded font-bold text-sm hover:bg-indigo-700 transition">Atribuir</button>
+                                <hr class="border-gray-200 my-2">
+                                <div class="flex gap-2">
+                                    <button onclick="finalizarOS()" class="flex-1 bg-green-600 text-white py-2 rounded font-bold text-sm hover:bg-green-700 transition shadow">FINALIZAR</button>
+                                    <button onclick="reabrirOS()" class="flex-1 bg-gray-600 text-white py-2 rounded font-bold text-sm hover:bg-gray-700 transition">REABRIR</button>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="bg-white p-6 rounded-lg shadow-sm border border-gray-200">
+                            <h4 class="font-bold text-gray-700 mb-4"><i class="fas fa-history mr-2"></i>Histórico</h4>
+                            <div id="os-timeline-list" class="space-y-4 max-h-64 overflow-y-auto pr-2">
+                                <p class="text-sm text-gray-400 italic">Nenhum evento registrado.</p>
+                            </div>
+                        </div>
+
+                    </div>
+                </div>
+            </div>
+            
+            <div id="os-empty" class="flex flex-col items-center justify-center h-64 text-gray-400 mt-10 border-2 border-dashed border-gray-300 rounded-lg">
+                <i class="fas fa-search text-4xl mb-4"></i>
+                <p>Selecione uma OS no Dashboard ou digite o ID acima.</p>
+            </div>
+        </section>
+
+    </main>
+
+    <div id="toast">Mensagem aqui</div>
+
+    <script>
+        const API_URL = 'http://localhost:8000';
+        let clientesCache = [];
+        let servicosCache = [];
+        let funcionariosCache = [];
+
+        document.addEventListener('DOMContentLoaded', () => {
+            verificarAPI();
+            loadAllData();
+        });
+
+        async function verificarAPI() {
+            try {
+                const res = await fetch(`${API_URL}/`);
+                if(res.ok) {
+                    document.getElementById('api-status').innerText = "Online";
+                    document.getElementById('api-status').className = "text-green-500 font-bold";
+                }
+            } catch (e) {
+                document.getElementById('api-status').innerText = "Offline";
+                document.getElementById('api-status').className = "text-red-500 font-bold";
+                showToast("Erro: API não detectada!");
+            }
+        }
+
+        async function loadAllData() {
+            await Promise.all([loadClientesData(), loadServicosData(), loadFuncionariosData()]);
+            loadDashboard();
+        }
+
+        function navigateTo(pageId) {
+            document.querySelectorAll('section').forEach(el => el.classList.add('hidden-section'));
+            document.querySelectorAll('.sidebar-item').forEach(el => el.classList.remove('active'));
+            document.getElementById('page-' + pageId).classList.remove('hidden-section');
+            document.getElementById('nav-' + pageId).classList.add('active');
+
+            if (pageId === 'dashboard') loadDashboard();
+            if (pageId === 'kanban') loadKanban();
+            if (pageId === 'cadastros') renderCadastros();
+            if (pageId === 'nova-os') renderSelectNovaOS();
+        }
+
+        function switchTab(tabName) {
+            document.getElementById('content-clientes').classList.add('hidden');
+            document.getElementById('content-servicos').classList.add('hidden');
+            document.getElementById('content-funcionarios').classList.add('hidden');
+            document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+            document.getElementById('content-' + tabName).classList.remove('hidden');
+            document.getElementById('tab-' + tabName).classList.add('active');
+        }
+
+        async function loadClientesData() { try { const res = await fetch(`${API_URL}/clientes/`); clientesCache = await res.json(); } catch(e) {} }
+        async function loadServicosData() { try { const res = await fetch(`${API_URL}/servicos/`); servicosCache = await res.json(); } catch(e) {} }
+        async function loadFuncionariosData() { try { const res = await fetch(`${API_URL}/funcionarios/`); funcionariosCache = await res.json(); } catch(e) {} }
+
+        function getClienteNome(id) { const c = clientesCache.find(x => x.id == id); return c ? c.nome : `Cliente ID ${id}`; }
+        function getServicoNome(id) { const s = servicosCache.find(x => x.id == id); return s ? s.descricao : `Serviço ID ${id}`; }
+        function getFuncionarioNome(id) { const f = funcionariosCache.find(x => x.id == id); return f ? f.nome : `Téc. ID ${id}`; }
+
+        async function loadDashboard() {
+            try {
+                const res = await fetch(`${API_URL}/ordens/`);
+                const ordens = await res.json();
+                
+                document.getElementById('dash-abertas').innerText = ordens.filter(o => o.status === 'aberta').length;
+                document.getElementById('dash-andamento').innerText = ordens.filter(o => o.status === 'em_andamento').length;
+                document.getElementById('dash-finalizadas').innerText = ordens.filter(o => o.status === 'finalizada').length;
+
+                const tbody = document.getElementById('dash-table-body');
+                tbody.innerHTML = '';
+                ordens.sort((a,b) => b.id - a.id).slice(0, 10).forEach(os => {
+                    let cor = os.status === 'aberta' ? 'blue' : (os.status === 'finalizada' ? 'green' : 'yellow');
+                    if(os.status === 'cancelada') cor = 'red';
+                    
+                    const data = new Date(os.data_abertura).toLocaleDateString('pt-BR');
+                    const nomeCliente = getClienteNome(os.cliente_id);
+
+                    tbody.innerHTML += `
+                        <tr class="border-b hover:bg-gray-50 transition">
+                            <td class="px-6 py-4 font-bold">#${os.id}</td>
+                            <td class="px-6 py-4 font-medium text-gray-700">${nomeCliente}</td>
+                            <td class="px-6 py-4 text-sm text-gray-500">${data}</td>
+                            <td class="px-6 py-4"><span class="bg-${cor}-100 text-${cor}-800 px-2 py-1 rounded text-xs font-bold uppercase">${os.status}</span></td>
+                            <td class="px-6 py-4 text-blue-600 font-bold cursor-pointer" onclick="verOS(${os.id})">VER</td>
+                        </tr>
+                    `;
+                });
+            } catch(e) { console.error(e); }
+        }
+
+        async function loadKanban() {
+            try {
+                const res = await fetch(`${API_URL}/ordens/`);
+                const ordens = await res.json();
+
+                ['aberta', 'em_andamento', 'pausada', 'finalizada'].forEach(status => {
+                    document.getElementById(`col-${status}`).innerHTML = '';
+                    document.getElementById(`count-${status}`).innerText = '0';
+                });
+
+                ordens.forEach(os => {
+                    if (['aberta', 'em_andamento', 'pausada', 'finalizada'].includes(os.status)) {
+                        const card = createKanbanCard(os);
+                        document.getElementById(`col-${os.status}`).appendChild(card);
+                    }
+                });
+
+                ['aberta', 'em_andamento', 'pausada', 'finalizada'].forEach(status => {
+                    const count = document.getElementById(`col-${status}`).children.length;
+                    document.getElementById(`count-${status}`).innerText = count;
+                });
+
+                initSortable();
+
+            } catch(e) { console.error("Erro Kanban", e); }
+        }
+
+        function createKanbanCard(os) {
+            const el = document.createElement('div');
+            el.className = 'kanban-card bg-white p-3 rounded shadow-sm border border-gray-200';
+            el.setAttribute('data-id', os.id);
+            el.onclick = () => verOS(os.id); 
+
+            const cliente = getClienteNome(os.cliente_id);
+            const tecnico = os.funcionario_id ? getFuncionarioNome(os.funcionario_id) : 'Sem técnico';
+            const data = new Date(os.data_abertura).toLocaleDateString('pt-BR');
+
+            el.innerHTML = `
+                <div class="flex justify-between items-start mb-2">
+                    <span class="font-bold text-gray-800">#${os.id}</span>
+                    <span class="text-xs text-gray-400">${data}</span>
+                </div>
+                <p class="text-sm font-medium text-gray-700 truncate" title="${cliente}">${cliente}</p>
+                <div class="mt-2 flex justify-between items-center">
+                    <span class="text-xs bg-gray-100 px-2 py-1 rounded text-gray-600 truncate max-w-[120px]">${tecnico}</span>
+                    <i class="fas fa-eye text-blue-400 hover:text-blue-600"></i>
+                </div>
+            `;
+            return el;
+        }
+
+        function initSortable() {
+            const cols = document.querySelectorAll('.kanban-col');
+            cols.forEach(col => {
+                new Sortable(col, {
+                    group: 'kanban', 
+                    animation: 150,
+                    ghostClass: 'ghost',
+                    onEnd: async function (evt) {
+                        const itemEl = evt.item;
+                        const newStatus = evt.to.getAttribute('data-status');
+                        const oldStatus = evt.from.getAttribute('data-status');
+                        const osId = itemEl.getAttribute('data-id');
+
+                        if (newStatus !== oldStatus) {
+                            const success = await updateOSStatusKanban(osId, newStatus);
+                            if (!success) {
+                                showToast("Não foi possível mudar o status (Regra de negócio?)");
+                                evt.from.appendChild(itemEl);
+                            } else {
+                                updateKanbanCounts();
+                            }
+                        }
+                    }
+                });
+            });
+        }
+
+        async function updateOSStatusKanban(id, status) {
+            if (status === 'finalizada') {
+                const res = await fetch(`${API_URL}/ordens/${id}/finalizar`, {
+                    method: 'POST',
+                    headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify({})
+                });
+                return res.ok;
+            }
+        
+            let res = await fetch(`${API_URL}/ordens/${id}/status`, {
+                method: 'PATCH',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({ status: status })
+            });
+
+            if (res.ok) return true;
+
+            if (res.status === 400 && status === 'aberta') {
+                 res = await fetch(`${API_URL}/ordens/${id}/reabrir`, { method: 'POST' });
+                 return res.ok;
+            }
+
+            return false;
+        }
+
+        function updateKanbanCounts() {
+            ['aberta', 'em_andamento', 'pausada', 'finalizada'].forEach(status => {
+                const count = document.getElementById(`col-${status}`).children.length;
+                document.getElementById(`count-${status}`).innerText = count;
+            });
+        }
+
+        function renderSelectNovaOS() {
+            const sel = document.getElementById('new-os-client-select');
+            sel.innerHTML = '<option value="">Selecione um cliente...</option>';
+            clientesCache.filter(c => c.ativo).forEach(c => {
+                sel.innerHTML += `<option value="${c.id}">${c.nome} (ID: ${c.id})</option>`;
+            });
+        }
+
+        async function abrirNovaOS() {
+            const cliId = document.getElementById('new-os-client-select').value;
+            if(!cliId) { showToast("Selecione um cliente!"); return; }
+
+            try {
+                const res = await fetch(`${API_URL}/ordens/`, {
+                    method: 'POST',
+                    headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify({ cliente_id: cliId, status: "aberta" })
+                });
+                if(res.ok) {
+                    const os = await res.json();
+                    showToast("OS Criada com sucesso!");
+                    verOS(os.id);
+                } else showToast("Erro ao abrir OS");
+            } catch(e) { showToast("Erro de conexão"); }
+        }
+
+        function renderCadastros() {
+            const listC = document.getElementById('clientes-list');
+            listC.innerHTML = '';
+            clientesCache.forEach(d => listC.innerHTML += criarCardLista(d.nome, d.email, d.id, d.ativo, 'clientes', JSON.stringify(d)));
+
+            const listS = document.getElementById('servicos-list');
+            listS.innerHTML = '';
+            servicosCache.forEach(d => listS.innerHTML += criarCardLista(d.descricao, `R$ ${d.valor_base}`, d.id, d.ativo, 'servicos', JSON.stringify(d)));
+
+            const listF = document.getElementById('funcionarios-list');
+            listF.innerHTML = '';
+            funcionariosCache.forEach(d => listF.innerHTML += criarCardLista(d.nome, d.cargo, d.id, d.ativo, 'funcionarios', JSON.stringify(d)));
+        }
+
+        function criarCardLista(titulo, sub, id, ativo, tipo, jsonDados) {
+            const dadosSeguros = jsonDados.replace(/"/g, '&quot;');
+            
+            let btnAction = '';
+            if (ativo) {
+                btnAction = `<button onclick="alternarStatus('${tipo}', ${id}, false)" class="text-red-500 hover:text-red-700" title="Desativar"><i class="fas fa-ban"></i></button>`;
+            } else {
+                btnAction = `<button onclick="alternarStatus('${tipo}', ${id}, true)" class="text-green-500 hover:text-green-700" title="Reativar"><i class="fas fa-check-circle"></i></button>`;
+            }
+
+            return `
+                <div class="flex justify-between items-center p-3 border-b hover:bg-gray-50 ${ativo ? '' : 'bg-gray-100 opacity-75'}">
+                    <div>
+                        <span class="font-semibold text-gray-700">${titulo}</span>
+                        <div class="text-xs text-gray-400">${sub} | ID: ${id}</div>
+                    </div>
+                    <div class="flex gap-2 items-center">
+                        <span class="text-xs ${ativo ? 'bg-green-100 text-green-800' : 'bg-red-100 text-red-800'} px-2 py-1 rounded-full font-bold">
+                            ${ativo ? 'Ativo' : 'Inativo'}
+                        </span>
+                        
+                        <button onclick="editarItem('${tipo}', ${dadosSeguros})" class="text-blue-500 hover:text-blue-700" title="Editar">
+                            <i class="fas fa-pencil-alt"></i>
+                        </button>
+
+                        ${btnAction}
+                    </div>
+                </div>
+            `;
+        }
+
+        function editarItem(tipo, dados) {
+            if(tipo === 'clientes') {
+                document.getElementById('title-form-cliente').innerText = "Editar Cliente #" + dados.id;
+                document.getElementById('title-form-cliente').className = "font-bold text-orange-600";
+                document.getElementById('cli-id').value = dados.id;
+                document.getElementById('cli-nome').value = dados.nome;
+                document.getElementById('cli-fone').value = dados.telefone || '';
+                document.getElementById('cli-email').value = dados.email;
+                document.getElementById('btn-save-cliente').innerText = "Atualizar";
+                document.getElementById('btn-save-cliente').className = "w-full bg-orange-600 text-white font-bold py-2 rounded hover:bg-orange-700";
+            }
+            if(tipo === 'servicos') {
+                document.getElementById('title-form-servico').innerText = "Editar Serviço #" + dados.id;
+                document.getElementById('title-form-servico').className = "font-bold text-orange-600";
+                document.getElementById('serv-id').value = dados.id;
+                document.getElementById('serv-desc').value = dados.descricao;
+                document.getElementById('serv-valor').value = dados.valor_base;
+                document.getElementById('btn-save-servico').innerText = "Atualizar";
+                document.getElementById('btn-save-servico').className = "w-full bg-orange-600 text-white font-bold py-2 rounded hover:bg-orange-700";
+            }
+            if(tipo === 'funcionarios') {
+                document.getElementById('title-form-funcionario').innerText = "Editar Func. #" + dados.id;
+                document.getElementById('title-form-funcionario').className = "font-bold text-orange-600";
+                document.getElementById('func-id').value = dados.id;
+                document.getElementById('func-nome').value = dados.nome;
+                document.getElementById('func-cargo').value = dados.cargo;
+                document.getElementById('btn-save-funcionario').innerText = "Atualizar";
+                document.getElementById('btn-save-funcionario').className = "w-full bg-orange-600 text-white font-bold py-2 rounded hover:bg-orange-700";
+            }
+        }
+
+        function resetForm(tipo) {
+            if(tipo === 'cliente') {
+                document.getElementById('form-cliente').reset();
+                document.getElementById('cli-id').value = '';
+                document.getElementById('title-form-cliente').innerHTML = '<i class="fas fa-user-plus mr-2"></i>Novo Cliente';
+                document.getElementById('title-form-cliente').className = "font-bold text-blue-600";
+                document.getElementById('btn-save-cliente').innerText = "Salvar";
+                document.getElementById('btn-save-cliente').className = "w-full bg-blue-600 text-white font-bold py-2 rounded hover:bg-blue-700";
+            }
+            if(tipo === 'servico') {
+                document.getElementById('form-servico').reset();
+                document.getElementById('serv-id').value = '';
+                document.getElementById('title-form-servico').innerHTML = '<i class="fas fa-tools mr-2"></i>Novo Serviço';
+                document.getElementById('title-form-servico').className = "font-bold text-indigo-600";
+                document.getElementById('btn-save-servico').innerText = "Salvar";
+                document.getElementById('btn-save-servico').className = "w-full bg-indigo-600 text-white font-bold py-2 rounded hover:bg-indigo-700";
+            }
+            if(tipo === 'funcionario') {
+                document.getElementById('form-funcionario').reset();
+                document.getElementById('func-id').value = '';
+                document.getElementById('title-form-funcionario').innerHTML = '<i class="fas fa-id-badge mr-2"></i>Novo Funcionário';
+                document.getElementById('title-form-funcionario').className = "font-bold text-green-600";
+                document.getElementById('btn-save-funcionario').innerText = "Salvar";
+                document.getElementById('btn-save-funcionario').className = "w-full bg-green-600 text-white font-bold py-2 rounded hover:bg-green-700";
+            }
+        }
+
+        document.getElementById('form-cliente').addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const id = document.getElementById('cli-id').value;
+            const payload = {
+                nome: document.getElementById('cli-nome').value,
+                telefone: document.getElementById('cli-fone').value,
+                email: document.getElementById('cli-email').value,
+            };
+            const method = id ? 'PUT' : 'POST';
+            const url = id ? `${API_URL}/clientes/${id}` : `${API_URL}/clientes/`;
+            if(!id) payload.ativo = true; 
+
+            await enviarDados(url, method, payload, 'cliente');
+        });
+
+        document.getElementById('form-servico').addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const id = document.getElementById('serv-id').value;
+            const payload = {
+                descricao: document.getElementById('serv-desc').value,
+                valor_base: document.getElementById('serv-valor').value,
+            };
+            const method = id ? 'PUT' : 'POST';
+            const url = id ? `${API_URL}/servicos/${id}` : `${API_URL}/servicos/`;
+            if(!id) payload.ativo = true;
+
+            await enviarDados(url, method, payload, 'servico');
+        });
+
+        document.getElementById('form-funcionario').addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const id = document.getElementById('func-id').value;
+            const payload = {
+                nome: document.getElementById('func-nome').value,
+                cargo: document.getElementById('func-cargo').value,
+            };
+            const method = id ? 'PUT' : 'POST';
+            const url = id ? `${API_URL}/funcionarios/${id}` : `${API_URL}/funcionarios/`;
+            if(!id) payload.ativo = true;
+
+            await enviarDados(url, method, payload, 'funcionario');
+        });
+
+        async function enviarDados(url, method, payload, tipo) {
+            try {
+                const res = await fetch(url, {
+                    method: method,
+                    headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify(payload)
+                });
+                if(res.ok) {
+                    showToast(method === 'POST' ? "Criado com sucesso!" : "Atualizado com sucesso!");
+                    resetForm(tipo);
+                    if(tipo === 'cliente') await loadClientesData();
+                    if(tipo === 'servico') await loadServicosData();
+                    if(tipo === 'funcionario') await loadFuncionariosData();
+                    renderCadastros();
+                } else { 
+                    const err = await res.json(); 
+                    showToast("Erro: " + (err.detail || "Falha")); 
+                }
+            } catch(e) { showToast("Erro de conexão"); }
+        }
+
+        async function alternarStatus(tipo, id, novoStatus) {
+            const acao = novoStatus ? "reativar" : "desativar";
+            if(!confirm(`Deseja realmente ${acao} este item?`)) return;
+
+            try {
+                let res;
+                let endpoint = tipo; 
+
+                if (novoStatus === false) {
+                    res = await fetch(`${API_URL}/${endpoint}/${id}/desativar`, { method: 'POST' });
+                } else {
+                    const payload = { ativo: true };
+                    
+                    res = await fetch(`${API_URL}/${endpoint}/${id}`, {
+                        method: 'PUT',
+                        headers: {'Content-Type': 'application/json'},
+                        body: JSON.stringify(payload)
+                    });
+                }
+
+                if(res && res.ok) {
+                    showToast(`Item ${acao === 'reativar' ? 'reativado' : 'desativado'}!`);
+                    await loadAllData(); 
+                    renderCadastros();
+                } else {
+                    const err = await res.json();
+                    showToast("Erro: " + (err.detail || "Falha na operação"));
+                }
+            } catch(e) { 
+                console.error(e);
+                showToast("Erro de conexão"); 
+            }
+        }
+
+        let currentOSId = null;
+
+        function verOS(id) {
+            navigateTo('ordens');
+            carregarDetalhesOS(id);
+        }
+
+        function carregarOSManual() {
+            const id = document.getElementById('input-load-os').value;
+            if(id) carregarDetalhesOS(id);
+        }
+
+        async function carregarDetalhesOS(id) {
+            currentOSId = id;
+            try {
+                const res = await fetch(`${API_URL}/ordens/${id}`);
+                if(!res.ok) { showToast("OS não encontrada"); return; }
+                const os = await res.json();
+
+                await loadAllData();
+
+                document.getElementById('os-empty').classList.add('hidden');
+                document.getElementById('os-content').classList.remove('hidden');
+
+                document.getElementById('os-detail-id').innerText = `OS #${os.id}`;
+                document.getElementById('os-detail-cliente').innerText = getClienteNome(os.cliente_id);
+                
+                const nomeTecnico = os.funcionario_id ? getFuncionarioNome(os.funcionario_id) : "Não atribuído";
+                document.getElementById('os-detail-tecnico').innerText = nomeTecnico;
+                
+                document.getElementById('os-detail-data').innerText = new Date(os.data_abertura).toLocaleDateString('pt-BR');
+                document.getElementById('os-detail-status').innerText = os.status;
+
+                preencherSelectServicos();
+                preencherSelectTecnicos();
+                carregarItens(id);
+                carregarTotal(id);
+                carregarTimeline(id);
+
+            } catch(e) { console.error(e); }
+        }
+
+        async function carregarTimeline(id) {
+            const list = document.getElementById('os-timeline-list');
+            try {
+                const res = await fetch(`${API_URL}/ordens/${id}/timeline`);
+                const eventos = await res.json();
+                
+                list.innerHTML = '';
+                if(eventos.length === 0) {
+                    list.innerHTML = '<p class="text-sm text-gray-400 italic">Nenhum evento registrado.</p>';
+                    return;
+                }
+
+                eventos.forEach(ev => {
+                    const data = new Date(ev.data_evento).toLocaleString('pt-BR');
+                    
+                    let iconColor = 'bg-gray-400';
+                    if(ev.tipo === 'criacao') iconColor = 'bg-blue-500';
+                    if(ev.tipo === 'finalizacao') iconColor = 'bg-green-500';
+                    if(ev.tipo === 'status') iconColor = 'bg-yellow-500';
+                    if(ev.tipo === 'atribuicao') iconColor = 'bg-indigo-500';
+
+                    list.innerHTML += `
+                        <div class="pl-4 relative border-l-2 border-gray-200 ml-2">
+                            <div class="absolute w-3 h-3 ${iconColor} rounded-full -left-[7px] top-1.5"></div>
+                            <p class="text-xs text-gray-500">${data}</p>
+                            <p class="text-sm font-medium text-gray-700">${ev.descricao}</p>
+                        </div>
+                    `;
+                });
+            } catch(e) {}
+        }
+
+        function preencherSelectServicos() {
+            const sel = document.getElementById('new-item-select');
+            sel.innerHTML = '<option value="">Selecione um serviço...</option>';
+            servicosCache.filter(s => s.ativo).forEach(s => {
+                sel.innerHTML += `<option value="${s.id}" data-valor="${s.valor_base}">${s.descricao}</option>`;
+            });
+        }
+
+        function preencherSelectTecnicos() {
+            const sel = document.getElementById('os-tecnico-select');
+            sel.innerHTML = '<option value="">Selecione o técnico...</option>';
+            funcionariosCache.filter(f => f.ativo).forEach(f => {
+                sel.innerHTML += `<option value="${f.id}">${f.nome} (${f.cargo})</option>`;
+            });
+        }
+
+        function atualizarPrecoSugerido() {
+            const sel = document.getElementById('new-item-select');
+            const valor = sel.options[sel.selectedIndex].getAttribute('data-valor');
+            if(valor) document.getElementById('new-item-valor').value = valor;
+        }
+
+        async function adicionarItem() {
+            const servId = document.getElementById('new-item-select').value;
+            const valor = document.getElementById('new-item-valor').value;
+            if(!servId || !valor) return showToast("Preencha serviço e valor");
+
+            const res = await fetch(`${API_URL}/itens/`, {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({ ordem_servico_id: currentOSId, servico_id: servId, valor: valor, ativo: true })
+            });
+
+            if(res.ok) {
+                showToast("Item adicionado!");
+                carregarItens(currentOSId);
+                carregarTotal(currentOSId);
+                carregarTimeline(currentOSId);
+            } else { const err = await res.json(); showToast(err.detail); }
+        }
+
+        async function carregarItens(id) {
+            const res = await fetch(`${API_URL}/itens?ordem_servico_id=${id}`);
+            const itens = await res.json();
+            const tbody = document.getElementById('os-itens-list');
+            tbody.innerHTML = '';
+            itens.filter(i => i.ativo).forEach(item => {
+                const nomeServico = getServicoNome(item.servico_id);
+                tbody.innerHTML += `
+                    <tr class="border-b">
+                        <td class="p-2 text-gray-700">${nomeServico}</td>
+                        <td class="p-2 text-right">R$ ${item.valor}</td>
+                        <td class="p-2 text-center text-red-500 cursor-pointer" onclick="removerItem(${item.id})"><i class="fas fa-trash"></i></td>
+                    </tr>
+                `;
+            });
+        }
+
+        async function removerItem(id) {
+            if(!confirm("Remover este item?")) return;
+            const res = await fetch(`${API_URL}/itens/${id}/desativar`, { method: 'POST' });
+            if(res.ok) {
+                showToast("Item removido");
+                carregarItens(currentOSId);
+                carregarTotal(currentOSId);
+                carregarTimeline(currentOSId);
+            }
+        }
+
+        async function carregarTotal(id) {
+            const res = await fetch(`${API_URL}/ordens/${id}/total`);
+            if(res.ok) {
+                const data = await res.json();
+                document.getElementById('os-total').innerText = `R$ ${data.total.toFixed(2)}`;
+            }
+        }
+
+        async function atualizarStatus() {
+            const status = document.getElementById('os-new-status').value;
+            const res = await fetch(`${API_URL}/ordens/${currentOSId}/status`, {
+                method: 'PATCH',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({ status: status })
+            });
+            if(res.ok) { showToast("Status atualizado!"); carregarDetalhesOS(currentOSId); loadDashboard(); }
+            else { const err = await res.json(); showToast(err.detail); }
+        }
+
+        async function atribuirTecnico() {
+            const funcId = document.getElementById('os-tecnico-select').value;
+            if(!funcId) return showToast("Selecione um técnico");
+            
+            const res = await fetch(`${API_URL}/ordens/${currentOSId}/atribuir-funcionario`, {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({ funcionario_id: funcId })
+            });
+            
+            if(res.ok) { 
+                showToast("Técnico atribuído!"); 
+                await loadFuncionariosData();
+                carregarDetalhesOS(currentOSId); 
+            }
+            else { 
+                const err = await res.json(); 
+                showToast(err.detail); 
+            }
+        }
+
+        async function finalizarOS() {
+            if(!confirm("Tem certeza que deseja FINALIZAR?")) return;
+            const res = await fetch(`${API_URL}/ordens/${currentOSId}/finalizar`, {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({})
+            });
+            if(res.ok) { showToast("OS Finalizada!"); carregarDetalhesOS(currentOSId); loadDashboard(); }
+            else { const err = await res.json(); showToast(err.detail); }
+        }
+
+        async function reabrirOS() {
+            if(!confirm("Reabrir OS?")) return;
+            const res = await fetch(`${API_URL}/ordens/${currentOSId}/reabrir`, { method: 'POST' });
+            if(res.ok) { showToast("OS Reaberta!"); carregarDetalhesOS(currentOSId); loadDashboard(); }
+            else { const err = await res.json(); showToast(err.detail); }
+        }
+
+        function showToast(msg) {
+            const x = document.getElementById("toast");
+            x.innerText = msg;
+            x.className = "show";
+            setTimeout(function(){ x.className = x.className.replace("show", ""); }, 3000);
+        }
+    </script>
+</body>
+</html>
